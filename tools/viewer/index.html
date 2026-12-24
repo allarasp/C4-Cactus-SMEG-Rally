@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMEG+ · Firmware resources</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10161c;color:#edf2f7;font:15px/1.5 system-ui,sans-serif}
+header,nav,footer,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:18px 24px;justify-content:space-between;border-bottom:1px solid #33404e}
+header b{font-size:21px}header span,#count{color:#bcf568}
+small,footer,#info{color:#aabed0}
+nav{padding:16px 24px}
+select,input,button{font:inherit;background:#202b36;color:inherit;padding:9px 13px;border:1px solid #405161;border-radius:7px;max-width:100%}
+button,select{cursor:pointer}button:hover,button:focus{border-color:#bcf568}
+input{flex:1;min-width:145px}
+main{display:grid;grid-template-columns:320px minmax(0,1fr);margin:0 24px;gap:18px;height:calc(100vh - 205px);min-height:320px}
+aside,article{overflow:auto;background:#18212a;border-radius:12px}
+aside{padding:7px}
+aside button{display:flex;align-items:center;text-align:left;width:100%;padding:10px;border:1px solid transparent;gap:12px;background:none;overflow-wrap:anywhere}
+aside img{width:50px;height:42px;object-fit:contain;flex-shrink:0}
+aside button[aria-current=true]{background:#31422e;color:#d4ff98}
+article{padding:22px}
+.row{justify-content:space-between}
+h1{font-size:20px;overflow-wrap:anywhere;margin:12px 0}
+#stage{padding:20px;min-height:60%;border-radius:8px;overflow:auto;background:#0e151a}
+#stage.light{background:#e8edf2;color:#18212a}
+#stage img{max-width:100%;height:auto;display:block;margin:12px auto}
+#stage img.zoom{max-width:none;image-rendering:pixelated}
+#stage button{margin:5px;max-width:210px;vertical-align:top}
+#stage button img{max-height:92px}
+#stage p{font-size:18px;max-width:70ch;margin:12px auto}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}
+footer{padding:12px 24px;font-size:13px}
+@media(max-width:780px){main{grid-template-columns:1fr;height:auto}aside{max-height:210px}article{padding:12px}nav,header{padding:12px}main{margin:0 12px}}
+</style>
+<header><b>SMEG+ <span> / </span> Resource viewer</b><div>5.4.B.R8 &nbsp; <span>LOCAL ARCHIVE</span></div></header>
+<nav>
+<select id="type" aria-label="Resource type"></select>
+<select id="group" aria-label="Source"></select>
+<select id="lang" aria-label="Guide language"></select>
+<input type="search" id="query" placeholder="Search names or guide text" aria-label="Search">
+<span id="count"></span>
+</nav>
+<main>
+<aside id="list" aria-label="Resources"></aside>
+<article>
+<div class="row"><small id="source"></small><div>
+<button id="menus" hidden>Guide menus</button>
+<button id="prev" aria-label="Previous">←</button>
+<button id="next" aria-label="Next">→</button>
+<button id="background">Contrast</button>
+<select id="zoom" aria-label="Zoom"><option value="0">Fit</option><option value="1">100%</option><option value="2">200%</option><option value="4">400%</option></select>
+</div></div>
+<h1 id="title"></h1>
+<p id="info"></p>
+<div id="stage"></div>
+</article>
+</main>
+<footer>Static resources only · No firmware session · Private files stay on this computer · Use ← → to browse</footer>
+<script id="data" type="application/json">CATALOG_JSON</script>
+<script>
+"use strict";
+const byId=id=>document.getElementById(id);
+const rows=JSON.parse(byId("data").textContent);
+byId("data").remove();
+const type=byId("type"),group=byId("group"),lang=byId("lang"),query=byId("query");
+const list=byId("list"),stage=byId("stage"),zoom=byId("zoom");
+let subset=[],results=[],index=0,displayPage=-1;
+const pictures=new Set(["Qt execution","Skin previews","Texture previews","Theme PNGs","Guide images","System images","Application PNGs"]);
+function options(control,values,choice){
+  control.replaceChildren(...values.map(v=>new Option(v,v)));
+  if(values.includes(choice))control.value=choice;
+}
+options(type,["Skin previews","Qt execution","Texture previews","Theme PNGs","Owner guides","Guide images","Application PNGs","System images","Fonts","GUI configuration","Layout tables","Unclassified"].filter(t=>rows.some(r=>r[0]===t)));
+function category(){
+  zoom.value=type.value==="Qt execution"?"4":"0";
+  subset=rows.filter(r=>r[0]===type.value);
+  if(type.value==="Owner guides")subset.sort((a,b)=>Number(b[2].startsWith("Menu"))-Number(a[2].startsWith("Menu"))||a[2].localeCompare(b[2]));
+  if(type.value==="Skin previews")subset.sort((a,b)=>Number(b[2].includes("Harmony10/"))-Number(a[2].includes("Harmony10/")));
+  const groups=[...new Set(subset.map(r=>r[1]))].sort();
+  const guides=type.value==="Owner guides";
+  options(group,["All sources",...groups],guides||type.value==="Guide images"?"AudioBT_E3":groups.includes("Harmony 10")?"Harmony 10":"All sources");
+  byId("menus").hidden=lang.hidden=!guides;
+  if(guides)options(lang,[...new Set(subset.map(r=>r[4]))].sort(),"en");
+  query.value="";
+  filter();
+}
+function filter(target){
+  const needle=query.value.toLowerCase().trim();
+  results=subset.filter(r=>(group.selectedIndex===0||group.value===r[1])&&
+    (lang.hidden||lang.value===r[4])&&(!needle||r[2].toLowerCase().includes(needle)||
+    (r[0]==="Owner guides"&&r[3].some(s=>typeof s==="string"&&s.toLowerCase().includes(needle)))));
+  displayPage=-1; show(Math.max(0,results.indexOf(target)));
+}
+function element(tag,text){
+  const node=document.createElement(tag);node.textContent=text;return node;
+}
+function picture(path){
+  const img=new Image();img.src=path;img.alt="Firmware image";return img;
+}
+function resize(){
+  for(const img of stage.querySelectorAll("img")){
+    img.classList.toggle("zoom",zoom.selectedIndex!==0);
+    img.style.width=zoom.selectedIndex?img.naturalWidth*Number(zoom.value)+"px":"";
+  }
+}
+function show(i){
+  index=results.length?(i+results.length)%results.length:0;
+  const page=Math.floor(index/60);
+  byId("count").textContent=(results.length?index+1:0)+" / "+results.length;
+  if(page!==displayPage){
+    list.replaceChildren(); displayPage=page;
+    function jump(text,n){const b=element("button",text);b.onclick=()=>show(n);list.append(b);}
+    if(page)jump("↑ Previous 60",page*60-1);
+    results.slice(page*60,page*60+60).forEach(([kind,src,title,data],j)=>{
+      const b=element("button","");b.dataset.pos=page*60+j;
+      if(pictures.has(kind)){const img=picture(data);img.loading="lazy";b.append(img);}
+      const caption=kind==="Owner guides"?src+" · "+results[page*60+j][5].split("/").at(-2):src;
+      const label=element("div",title);label.append(document.createElement("br"),element("small",caption));
+      b.append(label); b.onclick=()=>show(Number(b.dataset.pos));list.append(b);
+    });
+    if(results.length>(page+1)*60)jump("↓ Next 60",(page+1)*60);
+  }
+  for(const b of list.querySelectorAll("[data-pos]")){
+    const on=Number(b.dataset.pos)===index;b.setAttribute("aria-current",String(on));
+    if(on)b.scrollIntoView({block:"nearest"});
+  }
+  stage.replaceChildren();stage.scrollTo(0,0);
+  const [kind,src,title,data]=results[index]||["","","No matching resources",null];
+  byId("title").textContent=title;byId("source").textContent=src;
+  const info=byId("info");info.textContent="";
+  if(!kind)return;
+  if(pictures.has(kind)){
+    const img=picture(data);
+    img.onload=()=>{if(stage.contains(img)){
+      info.textContent=kind==="Qt execution"?"Recorded PowerPC test · 256 original Qt pixel reads after host PNG decoding. Synthetic image object.":img.naturalWidth+" × "+img.naturalHeight+" · "+
+        (kind==="Texture previews"?"Approximate software decode · padding and atlas tiles retained":"Original embedded image");
+      resize();
+    }};
+    img.onerror=()=>{if(stage.contains(img)) info.textContent="Image unavailable"};
+    stage.append(img);
+  }else if(kind==="Owner guides"){
+    info.textContent=results[index][5].split("/").slice(2,-1).join(" / ")+" · Guide text and illustrations reflowed for desktop";
+    for(const part of data){
+      if(typeof part==="string")stage.append(element("p",part));
+      else {
+        const img=picture(part[0]);img.onload=resize;
+        const dest=part[1]&&subset.find(r=>r[1]===src&&r[5]===part[1]);
+        if(dest){
+          const button=element("button",dest[2]);
+          button.prepend(img);
+          button.onclick=()=>{query.value="";filter(dest)};
+          stage.append(button);
+        }else stage.append(img);
+      }
+    }
+  }else if(kind==="Fonts"){
+    info.textContent="Local font specimen · synthetic sample";
+    const face=new FontFace("Specimen"+index,"url(data:font/ttf;base64,"+data+")");
+    const sample=element("div","Rally Telemetry  0123456789  Aa Bb Cc  °C  km/h");
+    sample.style.cssText="font-size:42px;overflow-wrap:anywhere";stage.append(sample);
+    face.load().then(f=>{document.fonts.add(f);sample.style.fontFamily=f.family})
+      .catch(()=>{if(stage.contains(sample))sample.textContent="Browser declined this font";});
+  }else stage.append(element("pre",data));
+}
+byId("menus").onclick=()=>{query.value="Menu ·";filter()};
+type.onchange=category;group.onchange=lang.onchange=filter;query.oninput=filter;
+byId("prev").onclick=()=>show(index-1);byId("next").onclick=()=>show(index+1);
+byId("background").onclick=()=>stage.classList.toggle("light");zoom.onchange=resize;
+document.onkeydown=e=>{
+  if(e.target.matches("input,select"))return;
+  if(e.key==="ArrowLeft")show(index-1);
+  if(e.key==="ArrowRight")show(index+1);
+};
+category();
+</script>
+</html>

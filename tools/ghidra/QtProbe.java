@@ -1,4 +1,4 @@
-// Reviewed, self-contained leaf paths in the reference AUDIO_BT application.
+// Reviewed, bounded paths in the reference AUDIO_BT application.
 import ghidra.app.script.GhidraScript;
 import ghidra.app.emulator.EmulatorHelper;
 import java.nio.*;
@@ -11,18 +11,29 @@ public class QtProbe extends GhidraScript {
     private final Map<String,Long> labels = new HashMap<>();
 
     private int call(EmulatorHelper cpu, String suffix, int arg) throws Exception {
+        return call(cpu, suffix, arg, 0);
+    }
+
+    private int call(EmulatorHelper cpu, String suffix, int arg, int y) throws Exception {
         long start = labels.get(suffix);
         cpu.writeRegister("LR", RETURN);
         cpu.writeRegister("r1", STACK);
         cpu.writeRegister("r3", OBJECT);
         cpu.writeRegister("r4", Integer.toUnsignedLong(arg));
-        cpu.writeRegister("r5", 0);
+        cpu.writeRegister("r5", y);
         cpu.writeRegister(cpu.getPCRegister(), start);
         for (int i=0; i<128; ++i) {
             long pc = cpu.getExecutionAddress().getOffset();
             if (pc == RETURN && cpu.readRegister("r1").longValue() == STACK)
                 return cpu.readRegister("r3").intValue();
-            if (pc < start || pc >= start + labels.get(suffix+"Size") || !cpu.step(monitor))
+            boolean allowed = pc >= start && pc < start + labels.get(suffix+"Size");
+            if (suffix.equals("QImage5pixelEii")) {
+                for (String fn : List.of("QImage6heightEv","K6QImage8scanLineEi")) {
+                    long base = labels.get(fn);
+                    allowed |= pc >= base && pc < base + labels.get(fn+"Size");
+                }
+            }
+            if (!allowed || !cpu.step(monitor))
                 throw new AssertionError("Unexpected call or branch");
         }
         throw new AssertionError("Instruction limit");
@@ -36,7 +47,8 @@ public class QtProbe extends GhidraScript {
             throw new IllegalArgumentException("Unreviewed program or table");
         var limits = Map.of("QColor6setRgbEj",76, "QColor3rgbEv",132,
             "QRect8containsERK6QPointb",200, "STTDataProxy11GetTimeHourEv",8,
-            "STTDataProxy10GetTimeMinEv",8, "STTDataProxy10GetTimeSecEv",8);
+            "STTDataProxy10GetTimeMinEv",8, "STTDataProxy10GetTimeSecEv",8,
+            "QImage5pixelEii",1228, "QImage6heightEv",24, "K6QImage8scanLineEi",36);
         for (String line : new String(map, java.nio.charset.StandardCharsets.US_ASCII).lines().toList()) {
             String[] fields = line.split("\\s+");
             if (!fields[1].equals("T")) continue;
@@ -64,6 +76,27 @@ public class QtProbe extends GhidraScript {
             if (call(cpu,"STTDataProxy11GetTimeHourEv",0)!=1 ||
                 call(cpu,"STTDataProxy10GetTimeMinEv",0)!=23 ||
                 call(cpu,"STTDataProxy10GetTimeSecEv",0)!=45) throw new AssertionError("HMI time");
+            // Host decodes a pinned embedded PNG. Qt reads a synthetic ARGB32 object.
+            byte[] png = Files.readAllBytes(Path.of(getScriptArgs()[1]));
+            if (!HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(png))
+                    .equals("10f28910a385ae4791e83c46ecc79bb8221522ab67f2abce10c36b6ceb8e8414"))
+                throw new IllegalArgumentException("Unexpected icon");
+            var icon = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(png));
+            var output = new java.awt.image.BufferedImage(16,16,java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            ByteBuffer memory = ByteBuffer.allocate(16*16*4);
+            for (int y=0;y<16;y++) for (int x=0;x<16;x++) memory.putInt(icon.getRGB(x,y));
+            cpu.writeMemory(toAddr(OBJECT+256), memory.array());
+            cpu.writeMemoryValue(toAddr(OBJECT+8),4,OBJECT+32);
+            cpu.writeMemory(toAddr(OBJECT+32),ByteBuffer.allocate(36).putInt(1)
+                .putInt(16).putInt(16).putInt(32).putInt(1024).putInt(0)
+                .putInt((int)OBJECT+256).putInt(5).putInt(64).array());
+            for (int y=0;y<16;y++) for (int x=0;x<16;x++) {
+                int pixel = call(cpu,"QImage5pixelEii",x,y);
+                if (pixel != icon.getRGB(x,y)) throw new AssertionError("Pixel mismatch");
+                output.setRGB(x,y,pixel);
+            }
+            javax.imageio.ImageIO.write(output,"png",Path.of(getScriptArgs()[2]).toFile());
+            println("PASS 256 Qt pixel reads");
             println("PASS 4 Qt colors, 16 Qt hit tests, 3 HMI time getters");
         } finally { cpu.dispose(); }
     }

@@ -4,6 +4,7 @@ Offline-first research for integrating rally telemetry into the original 2014 C4
 **V0.3 offline prototype — no flashable release.** Target SMEG5.1.F.R4, CD 25583, 2014-02-21. The exact stock archive is not yet available or authenticated.
 
 ## Documentation
+- [Original Qt execution, full-system limitations and Windows resource viewer](docs/emulation.md)
 - [Native PowerPC prototype, emulation and compatibility limits](docs/native.md)
 - [Start & Stop evidence and offline preference simulator](docs/start-stop.md)
 - [Fluid cache, Ghidra emulation and panel feasibility](docs/cache-study.md)
@@ -15,6 +16,8 @@ Offline-first research for integrating rally telemetry into the original 2014 C4
 - [Development rules](AGENTS.md)
 
 ## Offline preview
+Run `bash tools/resource-viewer.sh` to inspect the private 5.4 reference graphics, themes and illustrated owner guides. This opens a local resource browser. See [setup and execution boundaries](docs/emulation.md).
+
 Run `bash tools/native-test.sh` for the native PowerPC simulation. View the five rendered PNGs in `work/native/`. See [native setup](docs/native.md) for prerequisites.
 
 Open [prototype/index.html](prototype/index.html) from a local checkout. Use Pause and Simulate faults to inspect synthetic data. No server or vehicle required.
