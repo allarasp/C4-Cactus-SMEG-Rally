@@ -1,0 +1,24 @@
+# C4 Cactus SMEG Rally
+Offline-first research for integrating rally telemetry into the original 2014 C4 Cactus SMEG+ iV1 head unit, retaining climate, radio and vehicle settings.
+
+**V0.1 research only — no flashable release.** Target SMEG5.1.F.R4, CD 25583, 2014-02-21. The exact stock archive is not yet available or authenticated.
+
+## Documentation
+- [Vehicle baseline and signals](docs/vehicle-baseline.md)
+- [Firmware provenance and acceptance](docs/firmware.md)
+- [Toolchain and local setup](docs/toolchain.md)
+- [Development rules](AGENTS.md)
+
+## Local start
+```bash
+bash tools/bootstrap.sh
+mkdir -p private
+python3 tools/inspect_spystore.py private/autorun.zip
+python3 -m unittest discover -s tests -v
+```
+Copy your original SPYSTORE export to private/ yourself. Never commit it, firmware, raw symbols, VINs, screenshots or calibration files. The bootstrap only clones research sources; it does not install or execute their code.
+
+## Roadmap
+V0.1 analysis; V0.2 minimal offline UI modification; V0.3 standalone telemetry prototype; V0.4 validated read-only signals; V0.5 logs and USB export; V0.6 warnings and configuration; V0.8 bench; V0.9 vehicle validation; V1.0 stable. Start-stop default OFF is a separate investigation, not an implemented change.
+
+No changes to safety-critical ECUs. Never rely on the display in place of OEM warnings. No flashing or live-control code until verified backup, recovery, hardware compatibility and supervised offline tests exist.
