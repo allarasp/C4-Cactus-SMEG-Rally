@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rally telemetry · Simulator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101419;color:#f5f7fa;font:600 clamp(13px,2vw,20px) system-ui}
+main{max-width:920px;margin:auto;padding:3vmin}
+header,footer,article div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+h1{font-size:1.25em;letter-spacing:-.03em}
+span{color:#bcf568;text-transform:uppercase;letter-spacing:.1em;font-size:.8em}
+section{display:grid;grid-template-columns:1fr 1fr;gap:2vmin;margin:2vmin 0 4vmin}
+article{background:#202730;border-radius:12px;padding:3vmin;color:#c0cbd8}
+strong{display:block;color:white;font:700 min(10vw,16vh,90px) monospace;margin-top:1vmin}
+.missing{color:#ffc579;font-size:min(6vw,9vh,52px);line-height:1.96}
+meter{width:100%;height:14px}
+button{color:inherit;background:#303b48;border:1px solid #718197;border-radius:8px;padding:12px;font:inherit}
+input{accent-color:#bcf568}
+</style>
+<main>
+<header><h1>Rally telemetry</h1><span>Simulation</span></header>
+<meter min="0" max="6000" aria-label="Engine rpm"></meter>
+<section></section>
+<footer><button>Pause</button><label><input type="checkbox"> Simulate faults</label></footer>
+</main>
+<script src="telemetry.js"></script>
+<script>
+const grid = document.querySelector("section");
+const pause = document.querySelector("button");
+const faults = document.querySelector("input");
+let time = 0, playing = true;
+function render() {
+  const rows = frame(time, faults.checked);
+  document.querySelector("meter").value = Number(rows[0][2]);
+  grid.replaceChildren(...rows.map(([name, unit, value]) => {
+    const card = document.createElement("article");
+    const label = document.createElement("div");
+    const units = document.createElement("small");
+    units.textContent = unit;
+    label.append(name, units);
+    const number = document.createElement("strong");
+    number.textContent = value;
+    if (!Number.isFinite(Number(value))) number.className = "missing";
+    card.append(label, number);
+    return card;
+  }));
+}
+pause.onclick = () => {
+  playing = !playing;
+  pause.textContent = playing ? "Pause" : "Resume";
+};
+faults.onchange = render;
+render();
+setInterval(() => {
+  if (playing) {
+    time += 0.25;
+    render();
+  }
+}, 250);
+</script>
+</html>
