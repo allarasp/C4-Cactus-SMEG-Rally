@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const {reading, frame} = require("../prototype/telemetry");
+const {reading, frame, fluidReadings, simulatedCache} = require("../prototype/telemetry");
 
 test("zero and freshness boundary", () => {
   assert.equal(reading(0, 2000, true, 10), "0");
@@ -17,11 +17,23 @@ test("reject malformed or invalid samples", () => {
 test("simulation and fault mode", () => {
   assert.notDeepEqual(frame(0), frame(2));
   assert.deepEqual(frame(0, true).map(row => row[2]),
-    ["2600", "Stale", "Invalid", "Unknown"]);
+    ["2600", "Stale", "Invalid", "86"]);
 });
 
-test("fluid channels retain separate validity without assigning identities", () => {
-  const pair = frame(0, false).slice(2);
-  assert.deepEqual(pair.map(([label, , value]) => [label, value]),
-    [["Fluid A", "86"], ["Fluid B", "Unknown"]]);
+test("fluid order, signed values, flags and padding", () => {
+  const bytes = Uint8Array.of(9, 255, 216, 1, 99, 0, 214, 1, 33).subarray(1);
+  assert.deepEqual(fluidReadings(bytes, 0), ["-40", "214"]);
+  assert.deepEqual(fluidReadings(bytes, 2001), ["Stale", "Stale"]);
+  bytes[6] = 2;
+  assert.deepEqual(fluidReadings(bytes, 0), ["-40", "Invalid"]);
+  assert.deepEqual(frame(0).slice(2).map(row => row[0]), ["Oil", "Coolant"]);
+  assert.throws(() => fluidReadings(bytes.slice(1), 0), TypeError);
+});
+
+test("all simulated bytes including invalid sentinel", () => {
+  const expected = raw => raw === 255 ? "Invalid" : String(raw - 40);
+  for (let i = 0; i < 256; ++i)
+    assert.deepEqual(fluidReadings(simulatedCache(i, 255-i), 0), [expected(i), expected(255-i)]);
+  assert.throws(() => simulatedCache(-1, 0), RangeError);
+  assert.equal(reading(null, 0, false, 214), "Unknown");
 });

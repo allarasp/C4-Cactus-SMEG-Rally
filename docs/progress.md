@@ -61,7 +61,7 @@ must preserve warnings and release the display immediately when preempted. No ov
 hooks, IPC, bus access or firmware changes in the prototype.
 
 Open prototype/index.html locally. Pause freezes simulated time. Simulate faults changes
-speed to stale and Fluid A to invalid. Fluid B remains unknown. Limits and the two-second
+speed to stale and oil to invalid. Coolant remains simulated. Limits and the two-second
 freshness threshold are illustrative. No physical dimensions or OEM compatibility implied.
 
 WSL Python 3.12.3 and binutils 2.42 passed three synthetic tests including duplicate

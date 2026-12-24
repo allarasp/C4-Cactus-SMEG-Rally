@@ -1,5 +1,7 @@
 # SMEG5.4.B.R8 comparative pass · 2026-12-24
 
+See the [follow-up cache study](cache-study.md) for updated fluid identities, analysis results and limitations.
+
 Installed target remains SMEG5.1.F.R4 CD 25583. All binary observations below are
 from the owner's separate Windows desktop download. Source URL, publisher attestation
 and independent digest unavailable. Keep this reference out of the vehicle.

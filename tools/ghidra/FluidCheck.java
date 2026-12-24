@@ -23,7 +23,7 @@ public class FluidCheck extends GhidraScript {
         if (!HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(map))
                 .equals("4f35f671d5bef9afed618446fa29412b02bbfd77cb51299af85e75439dfadb7c"))
             throw new IllegalArgumentException("Unreviewed map");
-        long oil = 0, water = 0, getter = 0;
+        long oil = 0, water = 0, getter = 0, server = 0, setter = 0, speed = 0;
         for (String line : Files.readAllLines(Paths.get(getScriptArgs()[0]))) {
             String[] fields = line.split("\\s+");
             if (!fields[1].equals("T")) continue;
@@ -31,11 +31,16 @@ public class FluidCheck extends GhidraScript {
             String name = fields[2];
             if (name.contains("TEMP_NIVEAU20GetFluidsTemperature")) oil = addr;
             if (name.contains("LENTES20GetFluidsTemperature")) water = addr;
+            if (name.contains("VhlInfo_SERVER20GetFluidsTemperature")) server = addr;
+            if (name.contains("27SetFluidsTemperature")) setter = addr;
+            if (name.endsWith("RAPIDES12GetInstSpeedERtRb")) speed = addr;
             if (name.contains("28GetReceivedFluidsTemperature")) getter = addr;
         }
-        if (oil == 0 || water == 0 || getter == 0) throw new IllegalArgumentException("Missing labels");
+        if (server == 0 || setter == 0 || speed == 0 || oil == 0 || water == 0 || getter == 0) throw new IllegalArgumentException("Missing labels");
         EmulatorHelper cpu = new EmulatorHelper(currentProgram);
         try {
+            cpu.writeRegister("xer_so", 0);
+            for (int j = 0; j < 7; ++j) cpu.writeRegister("cr" + j, 0);
             for (int i = 0; i < 256; ++i) {
                 byte[] expected = {0,0,0,85,0,0,0,42};
                 cpu.writeMemory(toAddr(OUTPUT), expected.clone());
@@ -52,6 +57,16 @@ public class FluidCheck extends GhidraScript {
                 }
                 if (!Arrays.equals(expected, cpu.readMemory(toAddr(OUTPUT),8)))
                     throw new AssertionError("Decoder mismatch at " + i);
+                // Server field copy only. The D-Bus transport is not emulated.
+                cpu.writeRegister("r1", OUTPUT-8);
+                cpu.writeRegister("r29", INPUT);
+                cpu.writeMemory(toAddr(INPUT), new byte[8]);
+                steps(cpu, server + 14*4, 8);
+                cpu.writeMemory(toAddr(OUTPUT), new byte[]{0,0,0,85,0,0,0,42});
+                cpu.writeRegister("r3", OUTPUT-96);
+                cpu.writeRegister("r4", INPUT);
+                steps(cpu, setter + 3*4, 12);
+                cpu.writeMemory(toAddr(INPUT), new byte[8]);
                 cpu.writeRegister("r3", OUTPUT-96);
                 cpu.writeRegister("r4", INPUT);
                 cpu.writeRegister("LR", INPUT+128);
@@ -60,7 +75,30 @@ public class FluidCheck extends GhidraScript {
                     cpu.readRegister("r3").signum() != 0 || cpu.getExecutionAddress().getOffset() != INPUT+128)
                     throw new AssertionError("Getter mismatch at " + i);
             }
-            println("PASS 512 conversions and 256 getter returns");
+            println("PASS 512 conversions and 256 server/setter/getter checks");
+            for (int raw : new int[]{0, 1, 99, 100, 101, 12345, 65534, 65535}) {
+                for (int flag : new int[]{0, 1}) {
+                    byte[] sample = new byte[8];
+                    sample[2] = (byte)(raw >> 8);
+                    sample[3] = (byte)raw;
+                    sample[7] = (byte)(flag << 7);
+                    cpu.writeMemory(toAddr(INPUT), sample);
+                    cpu.writeMemoryValue(toAddr(INPUT+64),4,INPUT);
+                    cpu.writeRegister("r31", INPUT+64-808);
+                    cpu.writeRegister("r30", OUTPUT);
+                    cpu.writeRegister("r29", OUTPUT+2);
+                    steps(cpu, speed + 16*4, 24);
+                    if (cpu.getExecutionAddress().getOffset() != speed + (raw == 65535 ? 43 : 40)*4)
+                        throw new AssertionError("Unexpected speed branch");
+                    if (raw != 65535) steps(cpu, speed + 40*4, 3);
+                    steps(cpu, speed + 43*4, 6);
+                    byte[] result = cpu.readMemory(toAddr(OUTPUT),3);
+                    if (Short.toUnsignedInt(java.nio.ByteBuffer.wrap(result).getShort()) != raw/100 ||
+                        result[2] != (raw == 65535 ? 0 : flag))
+                        throw new AssertionError("Speed mismatch at " + raw);
+                }
+            }
+            println("PASS 16 speed checks");
         } finally {
             cpu.dispose();
         }
