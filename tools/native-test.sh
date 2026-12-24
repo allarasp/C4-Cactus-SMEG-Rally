@@ -31,6 +31,10 @@ if [[ -s "$out/undefined.txt" ]]; then
 fi
 "$bin/rust-lld" -flavor gnu -m elf32ppc -e rally_probe -o "$out/panel.elf" "$out/panel.o"
 readelf -hWr "$out/panel.o" > "$out/object.txt"
+if [[ ${1:-} == --compile-only ]]; then
+    "$bin/llvm-nm" --defined-only "$out/panel.elf" > "$out/exports.txt"
+    exit 0
+fi
 "$GHIDRA_HOME/support/analyzeHeadless" "$out" Native -readOnly \
     -import "$out/panel.elf" -processor PowerPC:BE:32:default -noanalysis \
     -scriptPath "$PWD/tools/ghidra" -postScript RallyTest.java \

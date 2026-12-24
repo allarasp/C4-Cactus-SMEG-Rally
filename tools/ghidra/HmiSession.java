@@ -24,6 +24,7 @@ public class HmiSession extends GhidraScript {
     final Set<Long> nested=new HashSet<>();
     long heap, vertices, uv;
     int[] bounds;
+    final List<int[]> outlines=new ArrayList<>();
     int lines, rectangles;
     byte[] tuner;
     boolean visible;
@@ -38,7 +39,7 @@ public class HmiSession extends GhidraScript {
             throw new IllegalArgumentException("Unreviewed map");
         for (String line:new String(bytes,StandardCharsets.US_ASCII).lines().toList()) {
             String[] f=line.split("\\s+");
-            if (!f[1].equals("T")) continue;
+            if (!f[1].equals("T") && !(app && f[1].equals("W") && f[2].contains("qt_memfill_template"))) continue;
             long a=Long.parseLong(f[0],16);
             if (app) code.put(a,f[2]);
             address.put(f[2],a);
@@ -102,12 +103,11 @@ public class HmiSession extends GhidraScript {
             break;
         case "rects":
             require(reg(5)==1,"Unexpected rectangle count");
-            int x=word(b),y=word(b+4),x2=word(b+8),y2=word(b+12);
+            // A one-pixel aliased pen reaches the far edge at origin + width/height.
+            int x=word(b),y=word(b+4),x2=word(b+8)+1,y2=word(b+12)+1;
             require(x>=0 && x2<800 && x<=x2 && y>=0 && y2<480 && y<=y2,"Invalid Qt bounds");
-            var g=frame.createGraphics();
-            g.setColor(java.awt.Color.WHITE);
-            g.drawRect(x,y,x2-x,y2-y);
-            g.dispose();
+            println("Painter rect "+x+" "+y+" "+x2+" "+y2);
+            outlines.add(new int[]{x,y,x2,y2});
             rectangles++;
             break;
         case "label":
@@ -250,13 +250,32 @@ public class HmiSession extends GhidraScript {
         put(GEOMETRY+24,width-1);put(GEOMETRY+28,height-1);
         put(DATA+280,0x11); // plain box
         cpu.writeMemoryValue(toAddr(DATA+284),2,thickness);
-        bounds=null; rectangles=0;
+        bounds=null; rectangles=0; outlines.clear();
         call("6QFrame10paintEventEP11QPaintEvent",512,WIDGET,0);
         require(bounds!=null,"No style dispatch");
         println("Qt control "+Arrays.toString(bounds));
         call("qDrawPlainRectP8QPainteriiiiRK6QColoriPK6QBrush",1024,
             STYLE,bounds[0],bounds[1],bounds[2]-bounds[0]+1,bounds[3]-bounds[1]+1,STYLE,bounds[4],0);
         require(rectangles==thickness,"Missing primitive");
+        // Finish the guest paint call before re-entering PowerPC for each span.
+        for(int[] r:outlines){
+            span(r[0],r[1],r[2]-r[0]+1,1,0);
+            span(r[0],r[3],r[2]-r[0]+1,1,0);
+            span(r[0],r[1],r[3]-r[1]+1,0,1);
+            span(r[2],r[1],r[3]-r[1]+1,0,1);
+        }
+    }
+
+    void span(int x,int y,int length,int dx,int dy) throws Exception {
+        long buffer=RAM+72000;
+        cpu.writeMemory(toAddr(buffer),new byte[length*4]);
+        call("qt_memfill_templateIjjEvPT_T0_i",5000,buffer,0xffffffffL,length);
+        var pixels=ByteBuffer.wrap(cpu.readMemory(toAddr(buffer),length*4));
+        for(int i=0;i<length;i++){
+            int pixel=pixels.getInt();
+            require(pixel==-1,"Qt span mismatch");
+            frame.setRGB(x+i*dx,y+i*dy,pixel);
+        }
     }
 
     void begin(){frame=new BufferedImage(800,480,BufferedImage.TYPE_INT_RGB);lines=0;}
@@ -274,19 +293,179 @@ public class HmiSession extends GhidraScript {
         }
     }
 
+    // Load only the freshly built project ELF into a separate emulated address range.
+    long rallyStart, rallyEnd, rallyEntry;
+    static final long SIGNAL=RAM+33000, RESULT=SIGNAL+512;
+    void loadPanel(Path folder) throws Exception {
+        byte[] image=Files.readAllBytes(folder.resolve("panel.elf"));
+        var elf=ByteBuffer.wrap(image);
+        require(elf.getInt(0)==0x7f454c46 && elf.get(4)==1 && elf.get(5)==2 &&
+            elf.getShort(18)==20 && elf.getShort(42)==32,"Expected PowerPC ELF32 BE");
+        for(int i=0;i<elf.getShort(44);i++){
+            int h=elf.getInt(28)+i*32;
+            if(elf.getInt(h)!=1)continue;
+            int offset=elf.getInt(h+4),start=elf.getInt(h+8),size=elf.getInt(h+16),length=elf.getInt(h+20);
+            require(start>=0x10000000 && start<0x10100000 && size>=0 && length>=size &&
+                length<131072 && offset>=0 && offset<=image.length-size,"Invalid panel segment");
+            byte[] data=new byte[length];
+            System.arraycopy(image,offset,data,0,size);
+            cpu.writeMemory(toAddr(start),data);
+            if((elf.getInt(h+24)&1)!=0){rallyStart=start;rallyEnd=start+size;}
+        }
+        for(String row:Files.readAllLines(folder.resolve("exports.txt")))
+            if(row.endsWith(" T rally_render")) rallyEntry=Long.parseLong(row.split(" ")[0],16);
+        require(rallyEntry>=rallyStart && rallyEntry<rallyEnd,"Missing native renderer");
+    }
+
+    String nativeText(byte[] sample,boolean granted) throws Exception {
+        cpu.writeMemory(toAddr(SIGNAL),sample);
+        cpu.writeMemory(toAddr(RESULT),new byte[128]);
+        cpu.writeRegister("r1",STACK);
+        cpu.writeRegister("r3",SIGNAL);
+        cpu.writeRegister("r4",RESULT);
+        cpu.writeRegister("r5",granted?1:0);
+        cpu.writeRegister("LR",EXIT);
+        cpu.writeRegister(cpu.getPCRegister(),rallyEntry);
+        for(int i=0;i<20000;i++){
+            long pc=cpu.getExecutionAddress().getOffset();
+            if(pc==EXIT){
+                require(reg(1)==STACK && reg(3)<=128 && (reg(3)>0)==granted,"Renderer return");
+                require(Arrays.equals(cpu.readMemory(toAddr(SIGNAL),sample.length),sample),"Modified snapshot");
+                if(!granted)return "";
+                return new String(cpu.readMemory(toAddr(RESULT),(int)reg(3)),StandardCharsets.US_ASCII);
+            }
+            require(pc>=rallyStart && pc<rallyEnd,"Unexpected renderer call");
+            steps++;
+            require(cpu.step(monitor),"Renderer execution failed");
+        }
+        throw new IllegalStateException("Native instruction limit");
+    }
+
+    record Snapshot(boolean ignition,int speed,int rpm,int oil,int coolant,int gear,int eco) {
+        Snapshot {
+            if(speed<0 || speed>240 || rpm<0 || rpm>7000 || oil< -40 || oil>214 ||
+                coolant< -40 || coolant>214 || gear< -1 || gear>6 || eco<0 || eco>3)
+                throw new IllegalArgumentException("Invalid simulation input");
+        }
+    }
+
+    // Value-level stand-in for a received D-Bus update. No connection or bus messages.
+    byte[] readSnapshot(Snapshot s) throws Exception {
+        put(SIGNAL+44,s.ignition()?1:0);
+        int off=call("ProxySystemStatus8IsAPCOffEv",16,SIGNAL);
+        require((off==0)==s.ignition(),"Ignition proxy");
+        var pair=ByteBuffer.allocate(8).putShort((short)s.oil()).putShort((short)256)
+            .putShort((short)s.coolant()).putShort((short)256);
+        cpu.writeMemory(toAddr(SIGNAL+96),pair.array());
+        call("28GetReceivedFluidsTemperatureER21t_fluids_temperatures",32,SIGNAL,RESULT);
+        var received=ByteBuffer.wrap(cpu.readMemory(toAddr(RESULT),8));
+        require(Arrays.equals(pair.array(),received.array()),"Fluid cache");
+        byte q=(byte)(off==0?1:0);
+        return new byte[]{q,(byte)(received.getShort(0)+40),q,(byte)(received.getShort(4)+40),
+            q,(byte)(s.speed()*100>>8),(byte)(s.speed()*100),q,(byte)(s.gear()==-1?1:0),q,(byte)s.eco()};
+    }
+
+    String rally(Snapshot s,boolean grant) throws Exception {
+        String text=nativeText(readSnapshot(s),grant);
+        if(grant){
+            int y=1;
+            for(String row:text.split("\n")){
+                line(2,y,row.getBytes(StandardCharsets.US_ASCII),2);
+                y+=2;
+            }
+        }
+        return text;
+    }
+
+    int touch(int page,int x,int y) throws Exception {
+        require(x>=0 && x<800 && y>=0 && y<480,"Touch outside display");
+        put(POINT,0);put(POINT+4,0);put(POINT+8,399);put(POINT+12,479);
+        put(POINT+16,x);put(POINT+20,y);
+        int left=call("QRect8containsERK6QPointb",200,POINT,POINT+16,0);
+        require(left==(x<400?1:0),"Unexpected hit test");
+        return (page+(left==1?3:1))%4;
+    }
+
+    BufferedImage fontFrame;
+    String render(int page,Snapshot sample,boolean warning) throws Exception {
+        begin();
+        String status;
+        if(warning || !sample.ignition()){
+            require(rally(sample,false).isEmpty() && lines==0,"Display not released");
+            status=warning?"Simulated warning owns display":"Simulated ignition off";
+        } else switch(page){
+            case 0 -> {frame=fontFrame;status="Original font test (cached)";}
+            case 1 -> {line(tunerX,tunerY,tuner,2);status="Original label only. No tuner test running.";}
+            case 2 -> {qtFrame(800,480,3);status="Original QFrame with host style and painter";}
+            case 3 -> {
+                rally(sample,true);
+                String gear=switch(sample.gear()){case -1 -> "R"; case 0 -> "N"; default -> ""+sample.gear();};
+                String sim="SIM RPM  "+sample.rpm()+"   GEAR "+gear;
+                line(2,13,sim.getBytes(StandardCharsets.US_ASCII),2);
+                status="Rally PPC + firmware OSD. Synthetic inputs and host RPM/gear row.";
+            }
+            default -> throw new IllegalArgumentException("Invalid page");
+        }
+        verifyWrites();
+        return status;
+    }
+
+    void desktop(String classes,String mode) throws Exception {
+        var child=new ProcessBuilder("/usr/bin/java","-cp",classes,"SmegDesktop",folder.toString(),mode)
+            .redirectError(folder.resolve("desktop.log").toFile()).start();
+        try(var requests=child.inputReader(); var replies=new PrintWriter(child.getOutputStream(),true)){
+            String request;
+            int count=0;
+            while((request=requests.readLine())!=null){
+                int before=steps;
+                int[] v=Arrays.stream(request.split(" ")).mapToInt(Integer::parseInt).toArray();
+                require(v.length==11,"Bad desktop request");
+                int page=v[0];
+                var s=new Snapshot(v[1]==1,v[2],v[3],v[4],v[5],v[6],v[7]);
+                boolean warning=v[8]==1;
+                if(v[9]>=0 && !warning && s.ignition())page=touch(page,v[9],v[10]);
+                String status=render(page,s,warning)+"  |  "+(steps-before)+" PPC steps";
+                save("live");
+                println(request+" -> "+status);
+                replies.println(page+" "+status);
+                count++;
+            }
+            require(child.waitFor()==0 && (!mode.equals("--smoke") || count>=5),"Desktop failed, see desktop.log");
+        } finally {child.destroy();}
+    }
+
     public void run() throws Exception {
         cpu=new EmulatorHelper(currentProgram);
         try {
             folder=Path.of(getScriptArgs()[1]);
+            loadPanel(Path.of(getScriptArgs()[2]));
             cpu.enableMemoryWriteTracking(true);
             init(Path.of(getScriptArgs()[0]));
             begin();line(tunerX,tunerY,tuner,2);save("tuner");
+            begin();qtFrame(107,73,2);
+            require(frame.getRGB(106,72)==-1 && frame.getRGB(107,72)==0xff000000,"Qt extent");
             begin();qtFrame(800,480,3);save("frame");
             begin();
             for(int[] item:placements)line(item[0],item[1],new byte[]{(byte)item[2]},1.5);
-            save("font");
+            save("font");fontFrame=frame;
             require(lines==255 && placements.get(64)[2]==65,"Missing glyphs");
-            verifyWrites();
+            begin();
+            Snapshot demo=new Snapshot(true,72,2700,94,86,3,1);
+            String text=rally(demo,true);
+            require(text.contains("94 C") && text.contains("72 km/h") && lines==6,"Native transfer");
+
+            require(rally(demo,false).isEmpty() && lines==6,"Revocation failed");
+            require(touch(0,399,0)==3 && touch(3,400,479)==0,"Touch boundary");
+            render(3,demo,true);
+            require(Arrays.stream(((java.awt.image.DataBufferInt)frame.getRaster().getDataBuffer()).getData())
+                .allMatch(p->p==0),"Stale pixels");
+            render(3,new Snapshot(false,0,0,0,0,0,0),false);
+            begin();
+            String reverse=rally(new Snapshot(true,0,800,-15,75,-1,3),true);
+            require(reverse.contains("YES") && reverse.contains("FAULT") && reverse.contains("-15 C"),"Reverse test");
+            render(3,demo,false);
+            save("rally");
+            if(!getScriptArgs()[4].equals("--test"))desktop(getScriptArgs()[3],getScriptArgs()[4]);
             println("PASS original OSD and Qt frame, steps="+steps);
         } finally {cpu.dispose();}
     }

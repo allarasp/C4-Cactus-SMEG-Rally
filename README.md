@@ -1,9 +1,10 @@
 # C4 Cactus SMEG Rally
 Offline-first research for integrating rally telemetry into the original 2014 C4 Cactus SMEG+ iV1 head unit, retaining climate, radio and vehicle settings.
 
-**V0.3 offline prototype — no flashable release.** Target SMEG5.1.F.R4, CD 25583, 2014-02-21. The exact stock archive is not yet available or authenticated.
+**V0.4 partial HMI emulator — no flashable release.** Target SMEG5.1.F.R4, CD 25583, 2014-02-21. The exact stock archive is not yet available or authenticated.
 
 ## Documentation
+- [Interactive PowerPC HMI emulator and execution boundaries](docs/hmi.md)
 - [Original Qt execution, full-system limitations and Windows resource viewer](docs/emulation.md)
 - [Native PowerPC prototype, emulation and compatibility limits](docs/native.md)
 - [Start & Stop evidence and offline preference simulator](docs/start-stop.md)
