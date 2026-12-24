@@ -17,22 +17,49 @@ strong{display:block;color:white;font:700 min(10vw,16vh,90px) monospace;margin-t
 meter{width:100%;height:14px}
 button{color:inherit;background:#303b48;border:1px solid #718197;border-radius:8px;padding:12px;font:inherit}
 input{accent-color:#bcf568}
+details{margin-top:1em}
+summary{cursor:pointer}
+#settings{padding:1em;background:#202730;border-radius:12px}
+#settings p,#settings small{color:#c0cbd8;font-size:.85em}
+#settings div{display:flex;flex-wrap:wrap;gap:8px;font-size:.82em}
+select{background:#101419;color:inherit;padding:8px;font:inherit;border-radius:6px}
+output{display:block;color:#bcf568;margin:1em 0}
+button:disabled{opacity:.55}
 </style>
 <main>
 <header><h1>Rally telemetry</h1><span>Simulation</span></header>
 <meter min="0" max="6000" aria-label="Engine rpm"></meter>
 <section></section>
 <footer><button>Pause</button><label><input type="checkbox"> Simulate faults</label></footer>
+<details id="settings" open>
+<summary>Rally Settings · Start &amp; Stop</summary>
+<p>Offline simulation only. The reminder never changes system status.</p>
+<label>Driver preference
+<select>
+<option value="none">No reminder</option>
+<option value="enabled">Enabled</option>
+<option value="off">ECO OFF</option>
+</select></label>
+<small></small>
+<output aria-live="polite"></output>
+<div>
+<button data-event="cycle">New ignition cycle</button>
+<button data-event="sample">Load enabled sample</button>
+<button data-event="manual" disabled>Simulate ECO OFF</button>
+<button data-event="fault">Load fault sample</button>
+</div>
+</details>
 <details><summary>Signal evidence</summary>
 <p>All readings are simulated. Oil and coolant follow the 5.4 reference cache.
 Units are illustrative. Availability on the installed 5.1 build is unknown.</p>
 <p>Engine RPM is illustrative. Gear, boost, steering and acceleration have no
 confirmed data source here.</p></details>
 </main>
+<script src="settings.js"></script>
 <script src="telemetry.js"></script>
 <script>
 const grid = document.querySelector("section");
-const pause = document.querySelector("button");
+const pause = document.querySelector("footer button");
 const faults = document.querySelector("input");
 let time = 0, playing = true;
 function render() {

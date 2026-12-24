@@ -4,6 +4,7 @@ Offline-first research for integrating rally telemetry into the original 2014 C4
 **V0.1 research only — no flashable release.** Target SMEG5.1.F.R4, CD 25583, 2014-02-21. The exact stock archive is not yet available or authenticated.
 
 ## Documentation
+- [Start & Stop evidence and offline preference simulator](docs/start-stop.md)
 - [Fluid cache, Ghidra emulation and panel feasibility](docs/cache-study.md)
 - [5.4.B.R8 reference analysis and backup findings](docs/reference-54.md)
 - [December results, backup evidence and open questions](docs/progress.md)
@@ -25,6 +26,6 @@ python3 -m unittest discover -s tests -v
 Copy your original SPYSTORE export to private/ yourself. Never commit it, firmware, raw symbols, VINs, screenshots or calibration files. The bootstrap only clones research sources; it does not install or execute their code.
 
 ## Roadmap
-V0.1 analysis; V0.2 minimal offline UI modification; V0.3 standalone telemetry prototype; V0.4 validated read-only signals; V0.5 logs and USB export; V0.6 warnings and configuration; V0.8 bench; V0.9 vehicle validation; V1.0 stable. Start-stop default OFF is a separate investigation, not an implemented change.
+V0.1 analysis; V0.2 minimal offline UI modification; V0.3 standalone telemetry prototype; V0.4 validated read-only signals; V0.5 logs and USB export; V0.6 warnings and configuration; V0.8 bench; V0.9 vehicle validation; V1.0 stable. Rally Settings remembers a simulated Start & Stop preference only. The vehicle remains unchanged.
 
 No changes to safety-critical ECUs. Never rely on the display in place of OEM warnings. No flashing or live-control code until verified backup, recovery, hardware compatibility and supervised offline tests exist.
