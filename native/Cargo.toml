@@ -1,0 +1,13 @@
+[package]
+name = "rally"
+version = "0.3.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "panel.rs"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+opt-level = "s"
