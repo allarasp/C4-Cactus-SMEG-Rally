@@ -39,7 +39,11 @@ public class HmiSession extends GhidraScript {
             throw new IllegalArgumentException("Unreviewed map");
         for (String line:new String(bytes,StandardCharsets.US_ASCII).lines().toList()) {
             String[] f=line.split("\\s+");
-            if (!f[1].equals("T") && !(app && f[1].equals("W") && f[2].contains("qt_memfill_template"))) continue;
+            if(app && f[1].equals("D") && (f[2].endsWith("QHashData11shared_nullE") ||
+                f[2].endsWith("QString11shared_nullE"))) address.put(f[2],Long.parseLong(f[0],16));
+            boolean weak=app && f[1].equals("W") && (f[2].contains("qt_memfill_template")
+                || f[2].endsWith("IwEE5_GrowEjb") || f[2].endsWith("IwEE6assignERKS2_jj"));
+            if(!f[1].equals("T") && !weak)continue;
             long a=Long.parseLong(f[0],16);
             if (app) code.put(a,f[2]);
             address.put(f[2],a);
@@ -63,9 +67,87 @@ public class HmiSession extends GhidraScript {
         if (!ok) throw new IllegalStateException(message);
     }
 
+    int numeric;
+    byte quality;
+    int sampleSpeed=72;
+    static final long POPUP=RAM+108000;
+    static final long TRIP=RAM+112000;
+    final List<String> fields=new ArrayList<>();
     void service(String op) {
         long a=reg(3), b=reg(4), result=0;
         switch(op) {
+        case "drive": result=TRIP;break;
+        case "client":
+            require(a==TRIP,"Drive instance");result=TRIP+32;break;
+        case "units":
+            require(a==TRIP+32 && b==STACK-292 && reg(5)==STACK-296,"Trip units");
+            cpu.writeMemory(toAddr(b),new byte[16]);put(reg(5),0);break;
+        case "zero":
+            require(a==STACK-276 && b==0 && reg(5)==20,"Trip clear");
+            cpu.writeMemory(toAddr(a),new byte[20]);result=a;break;
+        case "trip":
+            require(a==TRIP+32 && word(b)==0 && reg(5)==STACK-276,"Trip request");
+            var tripSample=ByteBuffer.allocate(20);
+            tripSample.putShort((short)sampleSpeed).put(quality).put((byte)0).putShort((short)53)
+                .put(quality).put((byte)0).putInt(123).put(quality);
+            cpu.writeMemory(toAddr(reg(5)),tripSample.array());break;
+        case "format":
+            require(a>=STACK-1024 && a<=STACK-16,"Format buffer");
+            String scalar;
+            if(octet(b)=='%' && octet(b+1)=='d' && octet(b+2)==0)scalar=Integer.toString((int)reg(5));
+            else{
+                require(Arrays.equals(cpu.readMemory(toAddr(b),6),new byte[]{37,48,46,49,102,0}),"Float format");
+                scalar=String.format(Locale.ROOT,"%.1f",Double.longBitsToDouble(cpu.readRegister("f1").longValue()));
+            }
+            require(scalar.length()<=7,"Scalar width");
+            cpu.writeMemory(toAddr(a),(scalar+"\0").getBytes(StandardCharsets.US_ASCII));
+            result=scalar.length();break;
+        case "widen":
+            require(a>=STACK-1024 && a<=STACK-8 && b>=STACK-1024 && b<=STACK-28,"Wide buffers");
+            int size=0;
+            while(size<8 && octet(a+size)!=0)size++;
+            require(size<=7 && word(b+24)==7,"Inline conversion");
+            for(int i=0;i<=size;i++)cpu.writeMemoryValue(toAddr(b+4+2*i),2,octet(a+i));
+            put(b+20,size);break;
+        case "number":
+            require(a==POPUP && reg(5)==7,"Trip numeric field");
+            numeric++;break;
+        case "field":
+            long str=reg(6);
+            require(a==POPUP && reg(5)==0 && str>=STACK-304 && str<=STACK-28,"Trip text field");
+            int fieldLength=word(str+20);
+            require(fieldLength>=0 && fieldLength<=7 && word(str+24)==7,"Inline trip text");
+            StringBuilder field=new StringBuilder();
+            for(int i=0;i<fieldLength;i++)field.append((char)((octet(str+4+i*2)<<8)|octet(str+5+i*2)));
+            fields.add(field.toString());break;
+        case "buttonBase":
+            require(a==BUTTON && b==BUTTON_DATA && reg(5)==WIDGET,"Button parent");
+            put(a+4,b);break;
+        case "buttonBegin":
+            require(b==BUTTON+8,"Button paint device");result=1;break;
+        case "buttonOption":
+            cpu.writeMemory(toAddr(a),new byte[64]);
+            put(REF,2);put(a+48,REF);break;
+        case "iconSize":
+            cpu.writeRegister("r4",80);result=80;break;
+        case "frameStorage":
+            if(a==376){result=LABEL_DATA;break;}
+            if(a==320){result=BUTTON_DATA;break;}
+            require(a==300,"Frame size"); result=DATA; break;
+        case "widgetBase":
+            if(a==LABEL){
+                require(b==LABEL_DATA && reg(5)==WIDGET,"Label parent");
+                put(a+4,b);put(a+16,LABEL_DATA+400);break;
+            }
+            require(a==WIDGET && b==DATA,"Widget storage");
+            put(a+4,b);put(a+16,GEOMETRY);break;
+        case "metric":
+            require(a==PIX+16 && (b==1 || b==2),"Pixmap metric");
+            result=80;break;
+        case "pixmap":
+            require(a==STYLE && reg(5)==PIX && b>=STACK-336 && b<=STACK-8,"Pixmap arguments");
+            origin=new int[]{Math.round(Float.intBitsToFloat(word(b))),Math.round(Float.intBitsToFloat(word(b+4)))};
+            break;
         case "strlen":
             require(a==TEXT,"Unexpected input pointer");
             while(result<80 && octet(a+result)!=0) result++;
@@ -97,6 +179,10 @@ public class HmiSession extends GhidraScript {
             cpu.writeMemory(toAddr(a),new byte[72]);
             break;
         case "control":
+            if(b==0){
+                require(reg(7)==BUTTON && word(reg(5)+56)==80,"Button style dispatch");
+                buttonPainted=true;buttonState=word(reg(5)+8);break;
+            }
             require(b==47,"Unexpected Qt control");
             long p=reg(5);
             bounds=new int[]{word(p+16),word(p+20),word(p+24),word(p+28),word(p+44)};
@@ -133,6 +219,35 @@ public class HmiSession extends GhidraScript {
         cpu.writeRegister(cpu.getPCRegister(),cpu.readRegister("LR").longValue());
     }
 
+    // Single-thread adapter for the reviewed Qt refcount sequences only.
+    // Shared empty Qt data has shadow counts, never written into the image.
+    final Map<Long,Integer> refs=new HashMap<>();
+    long reserved=-1;
+    int atomicOps;
+    boolean atomic(long pc) throws Exception {
+        int insn=getInt(toAddr(pc)),op=(insn>>>1)&1023;
+        if((insn>>>26)!=31 || (op!=20 && op!=150))return false;
+        int r=(insn>>>21)&31;
+        long pointer=reg((insn>>>11)&31);
+        require(((insn>>>16)&31)==0 && (pointer==REF || refs.containsKey(pointer)),"Unknown atomic target");
+        int count=pointer==REF?word(REF):refs.get(pointer);
+        if(op==20){
+            require(reserved==-1,"Nested reservation");
+            reserved=pointer;
+            cpu.writeRegister("r"+r,count);
+        }else{
+            int next=count+(pointer==REF?-1:1);
+            require((insn&1)==1 && reserved==pointer && reg(r)==next && next>=1,"Qt refcount");
+            if(pointer==REF)put(pointer,next);
+            else refs.put(pointer,next);
+            reserved=-1;
+            cpu.writeRegister("cr0",2);
+        }
+        atomicOps++;
+        cpu.writeRegister(cpu.getPCRegister(),pc+4);
+        return true;
+    }
+
     int call(String suffix,int budget,long... args) throws Exception {
         long start=lookupSymbol(suffix), end=code.higherKey(start);
         cpu.writeRegister("LR",EXIT);
@@ -154,6 +269,8 @@ public class HmiSession extends GhidraScript {
                     label.getValue().contains("Get") && pc-label.getKey()<8)),
                     "Unresolved dependency in "+suffix+" at "+Long.toHexString(pc));
             }
+            if((suffix.startsWith("11QPushButton10paint") || suffix.startsWith("20C_GUI_SubWidgetImageC1")
+                || suffix.startsWith("6QLabelC1")) && atomic(pc))continue;
             steps++;
             require(cpu.step(monitor),"PPC failure "+cpu.getLastError());
         }
@@ -204,8 +321,156 @@ public class HmiSession extends GhidraScript {
         services.put(lookupSymbol("8QPainter9drawRectsEPK5QRecti"),"rects");
         services.put(PRINT+12,"control");
         cpu.writeMemory(toAddr(WIDGET),new byte[1024]);
-        put(WIDGET+4,DATA);put(WIDGET+16,GEOMETRY);
+        widgets();initButton();
+        nested.add(lookupSymbol("17C_HMI_POPUP_STATEC2Ev"));
+        long popup=POPUP;
+        int previous=0;
+        for(String type:new String[]{"29C_HMI_DRIVE_POPUP_Trip_FBK_Z2","36C_HMI_DRIVE_POPUP_TripInstant_FBK_Z2"}){
+            put(popup+64,123);
+            call(type+"C1Ev",150,popup);
+            require(word(popup)!=0 && word(popup)!=previous && word(popup+44)==-1 &&
+                word(popup+52)==1 && word(popup+64)==(previous==0?0:123),"Trip popup construction");
+            if(previous==0){
+                nested.add(lookupSymbol("IwEE5_GrowEjb"));
+                nested.add(lookupSymbol("IwEE6assignERKS2_jj"));
+                services.put(lookupSymbol("7Log_msgjPcz"),"noop");
+                services.put(lookupSymbol("20C_HMI_DRIVE_APP_BASE8InstanceEv"),"noop");
+                services.put(lookupSymbol("17C_HMI_POPUP_STATE17UpdateNumaricDataEm21t_screen_field_formatm"),"number");
+                services.put(lookupSymbol("17C_HMI_POPUP_STATE14UpdateTextDataEm21t_screen_field_formatRSbIwSt11char_traitsIwESaIwEE"),"field");
+                call(type+"14InitScreenDataEv",12000,popup);
+                println("Trip fields "+numeric+" "+fields);
+                require(numeric==4 && fields.size()==3 && fields.stream().allMatch(String::isBlank),"Trip fallback");
+                services.put(lookupSymbol("20C_HMI_DRIVE_APP_BASE8InstanceEv"),"drive");
+                services.put(lookupSymbol("20C_HMI_DRIVE_APP_BASE21GetDriveClientPointerEv"),"client");
+                services.put(lookupSymbol("20C_HMI_DRIVE_APP_BASE34GetVehicleInformationClientPointerEv"),"client");
+                services.put(lookupSymbol("22C_BCM_HMI_DRIVE_CLIENT14GetSystemUnitsER20t_com_MM_Drive_unitsRb"),"units");
+                services.put(lookupSymbol("36C_BCM_HMI_VEHICLE_INFORMATION_CLIENT11GetTripDataERKiR11t_trip_data"),"trip");
+                services.put(address.get("memset"),"zero");
+                services.put(address.get("sprintf"),"format");
+                services.put(lookupSymbol("17ConvertCStrToWStrPKcRSbIwSt11char_traitsIwESaIwEE"),"widen");
+                for(String f:new String[]{"11GetStrSpeedEji","17GetStrConsumptionEji","14GetStrDistanceEji"})
+                    nested.add(lookupSymbol("20C_HMI_DRIVE_APP_BASE"+f));
+                nested.add(lookupSymbol("16ConvertIntToWStriRSbIwSt11char_traitsIwESaIwEE"));
+                nested.add(lookupSymbol("18ConvertFloatToWStrfRSbIwSt11char_traitsIwESaIwEE"));
+                for(quality=0;quality<=1;quality++){
+                    fields.clear();numeric=0;
+                    call(type+"14InitScreenDataEv",12000,popup);
+                    println("Trip fields "+quality+" "+numeric+" "+fields);
+                    require(numeric==4 && fields.equals(quality==0?List.of("--","--.-","---"):
+                        List.of("72","5.3","12")),"Trip values");
+                }
+            }
+            previous=word(popup);
+            popup+=128;
+        }
         put(STYLE,STYLE+16);put(STYLE+16+92,PRINT+12);
+    }
+
+    static final long LABEL=RAM+110000, LABEL_DATA=LABEL+128;
+    static final long CHILD=RAM+76000, PIX=CHILD+1024, IMAGE=PIX+128, ROWS=IMAGE+128;
+    BufferedImage texture;
+    int[] origin;
+
+    static final long BUTTON=RAM+106000, BUTTON_DATA=BUTTON+128, REF=BUTTON+512;
+    boolean buttonPainted;
+
+    void initButton() throws Exception {
+        for(String suffix:new String[]{"22QAbstractButtonPrivateC2EN11QSizePolicy11ControlTypeE",
+            "18QPushButtonPrivate22resetLayoutItemMarginsEv","8QPainterC2Ev","8QPainterD2Ev",
+            "5QIconD1Ev","7QStringaSERKS_","5QIconaSERKS_","K18QPushButtonPrivate12dialogParentEv"})
+            services.put(lookupSymbol(suffix),"noop");
+        services.put(lookupSymbol("15QAbstractButtonC2ER22QAbstractButtonPrivateP7QWidget"),"buttonBase");
+        services.put(lookupSymbol("8QPainter5beginEP12QPaintDevice"),"buttonBegin");
+        services.put(lookupSymbol("18QStyleOptionButtonC1Ev"),"buttonOption");
+        services.put(lookupSymbol("K15QAbstractButton8iconSizeEv"),"iconSize");
+        nested.add(lookupSymbol("K11QPushButton15initStyleOptionEP18QStyleOptionButton"));
+        nested.add(lookupSymbol("K11QPushButton11autoDefaultEv"));
+        cpu.writeMemory(toAddr(BUTTON),new byte[520]);
+        call("11QPushButtonC1EP7QWidget",500,BUTTON,WIDGET);
+        require(word(BUTTON)!=0 && word(BUTTON+4)==BUTTON_DATA,"Button construction");
+    }
+
+    void button(boolean pressed) throws Exception {
+        buttonPainted=false;
+
+        put(BUTTON_DATA+280,pressed?0x08000000:0);
+        call("11QPushButton10paintEventEP11QPaintEvent",700,BUTTON,0);
+        require(buttonPainted && word(REF)==1 && ((buttonState&4)!=0)==pressed,"Button state "+buttonPainted+" "+word(REF)+" "+buttonState+" pressed="+pressed);
+        outlined(320,180,160,120,(buttonState&4)!=0?3:1);
+    }
+    int buttonState;
+
+    void widgets() throws Exception {
+        services.put(lookupSymbol("_Znwj"),"frameStorage");
+        services.put(lookupSymbol("14QWidgetPrivateC2Ei"),"noop");
+        services.put(lookupSymbol("7QWidgetC2ER14QWidgetPrivatePS_6QFlagsIN2Qt10WindowTypeEE"),"widgetBase");
+        services.put(lookupSymbol("14QWidgetPrivate20setLayoutItemMarginsEN6QStyle10SubElementEPK12QStyleOption"),"noop");
+        services.put(lookupSymbol("7QObjectC2EPS_"),"noop");
+        services.put(lookupSymbol("19C_GUI_SubWidgetBase6updateEv"),"noop");
+        services.put(lookupSymbol("8QPainter10drawPixmapERK7QPointFRK7QPixmap"),"pixmap");
+        services.put(PRINT+16,"metric");
+        for(String suffix:new String[]{"13QFramePrivateC1Ev","12QPaintDeviceC2Ev",
+            "19C_GUI_SubWidgetBase4drawEP8QPainterff","K7QPixmap5widthEv","K7QPixmap6heightEv",
+            "K7QPixmap6isNullEv","QImage6heightEv","K6QImage8scanLineEi"})
+            nested.add(lookupSymbol(suffix));
+        put(POINT,0);
+        call("6QFrameC1EP7QWidget6QFlagsIN2Qt10WindowTypeEE",400,WIDGET,0,POINT);
+        require(word(WIDGET)!=0 && word(WIDGET+4)==DATA && word(DATA+280)==16,"Frame construction");
+        cpu.writeMemory(toAddr(CHILD),new byte[1200]);
+        long strings=lookupSymbol("QString11shared_nullE"),hashes=lookupSymbol("QHashData11shared_nullE")+8;
+        refs.put(strings,1);refs.put(hashes,1);
+        nested.add(lookupSymbol("19C_GUI_SubWidgetBaseC2EP16C_GUI_BaseWidget"));
+        call("20C_GUI_SubWidgetImageC1EP16C_GUI_BaseWidget",800,CHILD,WIDGET);
+        require(refs.get(strings)==4 && refs.get(hashes)==17 && word(CHILD+260)==-1,"Image constructor");
+        nested.add(lookupSymbol("13QFramePrivateC2Ev"));
+        nested.add(lookupSymbol("6QFrameC2ER13QFramePrivateP7QWidget6QFlagsIN2Qt10WindowTypeEE"));
+        for(String suffix:new String[]{"11QTextCursorC1Ev","7QCursorC1Ev","13QLabelPrivate4initEv"})
+            services.put(lookupSymbol(suffix),"noop");
+        cpu.writeMemory(toAddr(LABEL),new byte[600]);
+        call("6QLabelC1EP7QWidget6QFlagsIN2Qt10WindowTypeEE",600,LABEL,WIDGET,POINT);
+        require(word(LABEL)!=0 && word(LABEL+4)==LABEL_DATA && refs.get(strings)==5 &&
+            word(LABEL_DATA+328)==strings && reserved==-1,"Label constructor");
+        require(word(CHILD+212)==WIDGET && word(CHILD+216)==0,"Subwidget base");
+        put(PIX+8,PIX+16);put(PIX+16,PIX+32);put(PIX+56,PRINT+16);
+        put(CHILD+236,PIX);
+        call("6QImageC1Ev",100,IMAGE);
+        require(word(IMAGE)!=0 && word(IMAGE+8)==0,"Image constructor");
+        // Harmony 10 texture preview from the local offline viewer.
+        String asset="a01b1e9101d7d313038d3d2d0fa2f8034052d650dac8d84184af27a60fd481f4";
+        byte[] png=Files.readAllBytes(folder.resolveSibling("viewer/assets/a0/"+asset+".png"));
+        require(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(png))
+            .equals("c4f8180518f5470cc81f8cb4e4bec29da8ed7e951a09fb4b2ea15914c0dd75d7"),"Unexpected preview");
+        var source=ImageIO.read(new ByteArrayInputStream(png));
+        require(source.getWidth()==80 && source.getHeight()==80,"Texture size");
+        var pixels=ByteBuffer.allocate(80*80*4);
+        for(int y=0;y<80;y++)for(int x=0;x<80;x++)pixels.putInt(source.getRGB(x,y));
+        cpu.writeMemory(toAddr(ROWS),pixels.array());
+        put(IMAGE+8,IMAGE+32);
+        cpu.writeMemory(toAddr(IMAGE+32),ByteBuffer.allocate(36).putInt(1).putInt(80).putInt(80)
+            .putInt(32).putInt(25600).putInt(0).putInt((int)ROWS).putInt(5).putInt(320).array());
+        texture=new BufferedImage(80,80,BufferedImage.TYPE_INT_ARGB);
+        for(int y=0;y<80;y++){
+            int ptr=call("K6QImage8scanLineEi",100,IMAGE,y);
+            require(ptr==ROWS+320*y,"Row bounds");
+            var row=ByteBuffer.wrap(cpu.readMemory(toAddr(ptr),320));
+            for(int x=0;x<80;x++)texture.setRGB(x,y,row.getInt());
+            require(call("QImage5pixelEii",1228,IMAGE,y,y)==source.getRGB(y,y),"ARGB mismatch");
+        }
+    }
+
+    void child(int x,int y) throws Exception {
+        qtFrame(800,480,3);
+        origin=null;
+        cpu.writeRegister("f1",Double.doubleToLongBits(x));
+        cpu.writeRegister("f2",Double.doubleToLongBits(y));
+        call("19C_GUI_SubWidgetBase22setPositionForAllStateEff",300,CHILD);
+        cpu.writeRegister("f1",0);cpu.writeRegister("f2",0);
+        call("20C_GUI_SubWidgetImage4drawEP8QPainterff",2000,CHILD,STYLE);
+        require(origin!=null && origin[0]==x && origin[1]==y,"Image placement "+Arrays.toString(origin));
+        var g=frame.createGraphics();
+        g.clipRect(3,3,794,474);
+        g.drawImage(texture,origin[0],origin[1],null);
+        g.dispose();
     }
 
     void line(int x,int y,byte[] text,double scale) throws Exception {
@@ -254,8 +519,14 @@ public class HmiSession extends GhidraScript {
         call("6QFrame10paintEventEP11QPaintEvent",512,WIDGET,0);
         require(bounds!=null,"No style dispatch");
         println("Qt control "+Arrays.toString(bounds));
+        require(bounds[4]==thickness,"Style thickness");
+        outlined(bounds[0],bounds[1],bounds[2]-bounds[0]+1,bounds[3]-bounds[1]+1,thickness);
+    }
+
+    void outlined(int x,int y,int width,int height,int thickness) throws Exception {
+        rectangles=0;outlines.clear();
         call("qDrawPlainRectP8QPainteriiiiRK6QColoriPK6QBrush",1024,
-            STYLE,bounds[0],bounds[1],bounds[2]-bounds[0]+1,bounds[3]-bounds[1]+1,STYLE,bounds[4],0);
+            STYLE,x,y,width,height,STYLE,thickness,0);
         require(rectangles==thickness,"Missing primitive");
         // Finish the guest paint call before re-entering PowerPC for each span.
         for(int[] r:outlines){
@@ -383,10 +654,16 @@ public class HmiSession extends GhidraScript {
         put(POINT+16,x);put(POINT+20,y);
         int left=call("QRect8containsERK6QPointb",200,POINT,POINT+16,0);
         require(left==(x<400?1:0),"Unexpected hit test");
-        return (page+(left==1?3:1))%4;
+        return (page+(left==1?7:1))%8;
     }
 
-    BufferedImage fontFrame;
+    boolean pressed;
+    BufferedImage fontFrame,grid;
+    boolean buttonHit(int x,int y) throws Exception {
+        put(POINT,320);put(POINT+4,180);put(POINT+8,479);put(POINT+12,299);
+        put(POINT+16,x);put(POINT+20,y);
+        return call("QRect8containsERK6QPointb",200,POINT,POINT+16,0)==1;
+    }
     String render(int page,Snapshot sample,boolean warning) throws Exception {
         begin();
         String status;
@@ -404,6 +681,22 @@ public class HmiSession extends GhidraScript {
                 line(2,13,sim.getBytes(StandardCharsets.US_ASCII),2);
                 status="Rally PPC + firmware OSD. Synthetic inputs and host RPM/gear row.";
             }
+            case 7 -> {
+                sampleSpeed=sample.speed();
+                quality=(byte)(pressed?0:1);
+                fields.clear();numeric=0;
+                call("29C_HMI_DRIVE_POPUP_Trip_FBK_Z214InitScreenDataEv",12000,POPUP);
+                require(numeric==4 && fields.size()==3,"Trip output");
+                for(int i=0;i<3;i++)line(10,2+3*i,fields.get(i).getBytes(StandardCharsets.US_ASCII),3);
+                status="Trip fields via OSD. Host positions. Click center to toggle availability.";
+                println("Trip output "+fields);
+            }
+            case 4 -> {
+                child(360,200);button(pressed);
+                status="PPC button + SMEG image. Host style. Click center to toggle pressed state.";
+            }
+            case 5 -> {child(-40,200);status="SMEG image at x = -40. Host alpha and frame clipping.";}
+            case 6 -> {frame=grid;status="Original OSD glyphs with host grid positions (cached).";}
             default -> throw new IllegalArgumentException("Invalid page");
         }
         verifyWrites();
@@ -423,14 +716,18 @@ public class HmiSession extends GhidraScript {
                 int page=v[0];
                 var s=new Snapshot(v[1]==1,v[2],v[3],v[4],v[5],v[6],v[7]);
                 boolean warning=v[8]==1;
-                if(v[9]>=0 && !warning && s.ignition())page=touch(page,v[9],v[10]);
+                if(v[9]>=0 && !warning && s.ignition()){
+                    if((page==4 || page==7) && buttonHit(v[9],v[10]))pressed=!pressed;
+                    else page=touch(page,v[9],v[10]);
+                }
+                if((page!=4 && page!=7) || warning || !s.ignition())pressed=false;
                 String status=render(page,s,warning)+"  |  "+(steps-before)+" PPC steps";
                 save("live");
                 println(request+" -> "+status);
                 replies.println(page+" "+status);
                 count++;
             }
-            require(child.waitFor()==0 && (!mode.equals("--smoke") || count>=5),"Desktop failed, see desktop.log");
+            require(child.waitFor()==0 && (!mode.equals("--smoke") || count>=11),"Desktop failed, see desktop.log");
         } finally {child.destroy();}
     }
 
@@ -441,6 +738,18 @@ public class HmiSession extends GhidraScript {
             loadPanel(Path.of(getScriptArgs()[2]));
             cpu.enableMemoryWriteTracking(true);
             init(Path.of(getScriptArgs()[0]));
+            begin();child(360,200);save("image");
+            int visiblePixels=0;
+            for(int y=200;y<280;y++)for(int x=360;x<440;x++)
+                if(frame.getRGB(x,y)!=0xff000000)visiblePixels++;
+            require(visiblePixels>0 && visiblePixels<6400,"Image visibility");
+            require(buttonHit(320,180) && !buttonHit(480,180),"Button edge");
+            button(false);save("button");
+            require(frame.getRGB(321,181)==0xff000000,"Raised border");
+            button(true);
+            require(frame.getRGB(321,181)==-1,"Pressed border");
+            begin();child(-40,200);save("clip");
+            for(int y=200;y<280;y++)require(frame.getRGB(2,y)==-1 && frame.getRGB(40,y)==0xff000000,"Clip");
             begin();line(tunerX,tunerY,tuner,2);save("tuner");
             begin();qtFrame(107,73,2);
             require(frame.getRGB(106,72)==-1 && frame.getRGB(107,72)==0xff000000,"Qt extent");
@@ -450,12 +759,19 @@ public class HmiSession extends GhidraScript {
             save("font");fontFrame=frame;
             require(lines==255 && placements.get(64)[2]==65,"Missing glyphs");
             begin();
+            for(int[] item:placements){
+                int c=item[2];
+                require(item[0]==(2*c&63) && item[1]==1+c/16,"Font placement");
+                line(2+4*(c%16),item[1],new byte[]{(byte)c},1.5);
+            }
+            grid=frame;save("grid");
+            begin();
             Snapshot demo=new Snapshot(true,72,2700,94,86,3,1);
             String text=rally(demo,true);
             require(text.contains("94 C") && text.contains("72 km/h") && lines==6,"Native transfer");
 
             require(rally(demo,false).isEmpty() && lines==6,"Revocation failed");
-            require(touch(0,399,0)==3 && touch(3,400,479)==0,"Touch boundary");
+            require(touch(0,399,0)==7 && touch(7,400,479)==0,"Touch boundary");
             render(3,demo,true);
             require(Arrays.stream(((java.awt.image.DataBufferInt)frame.getRaster().getDataBuffer()).getData())
                 .allMatch(p->p==0),"Stale pixels");
@@ -463,9 +779,15 @@ public class HmiSession extends GhidraScript {
             begin();
             String reverse=rally(new Snapshot(true,0,800,-15,75,-1,3),true);
             require(reverse.contains("YES") && reverse.contains("FAULT") && reverse.contains("-15 C"),"Reverse test");
+            render(7,demo,false);save("trip");
+            pressed=true;
+            render(7,demo,false);
+            require(fields.equals(List.of("--","--.-","---")),"Trip availability");
+            pressed=false;
             render(3,demo,false);
             save("rally");
             if(!getScriptArgs()[4].equals("--test"))desktop(getScriptArgs()[3],getScriptArgs()[4]);
+            println("Host atomic operations "+atomicOps);
             println("PASS original OSD and Qt frame, steps="+steps);
         } finally {cpu.dispose();}
     }

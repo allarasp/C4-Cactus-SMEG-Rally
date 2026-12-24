@@ -10,7 +10,7 @@ import javax.swing.*;
 public final class SmegDesktop {
     final JFrame window=new JFrame("SMEG+   /   5.4.B.R8    •    Offline PowerPC lab");
     final JLabel display=new JLabel();
-    final JComboBox<String> page=new JComboBox<>(new String[]{"OSD font test","OSD label only","Qt frame","Rally PPC"});
+    final JComboBox<String> page=new JComboBox<>(new String[]{"OSD font test","OSD label only","Qt frame","Rally PPC","Qt image button","Image clip","OSD grid","Trip fields"});
     final JCheckBox ignition=new JCheckBox("Ignition",true), warning=new JCheckBox("Warning priority");
     final JSpinner speed=number(72,0,240),rpm=number(2700,0,7000),
         oil=number(94,-40,214),coolant=number(86,-40,214);
@@ -138,8 +138,7 @@ public final class SmegDesktop {
         for(int y=0;y<480;y++)for(int x=0;x<800;x++)lit|=(image.getRGB(x,y)&0xffffff)!=0;
         if(lit==(stage==2))throw new IOException("Unexpected pixels at stage "+stage);
         switch(stage++){
-            case 0 -> display.dispatchEvent(new MouseEvent(display,MouseEvent.MOUSE_PRESSED,
-                System.currentTimeMillis(),0,10,200,1,false));
+            case 0 -> page.setSelectedIndex(3);
             case 1 -> {
                 if(page.getSelectedIndex()!=3)throw new IOException("Navigation");
                 var shot=new BufferedImage(window.getWidth(),window.getHeight(),BufferedImage.TYPE_INT_RGB);
@@ -149,8 +148,23 @@ public final class SmegDesktop {
                 warning.doClick();
             }
             case 2 -> {pause.doClick();rpm.setValue(900);gear.setSelectedIndex(0);warning.doClick();pause.doClick();}
-            case 3 -> reset.doClick();
-            case 4 -> System.exit(page.getSelectedIndex()==0 && rpm.getValue().equals(2700)?0:1);
+            case 3 -> display.dispatchEvent(new MouseEvent(display,MouseEvent.MOUSE_PRESSED,
+                System.currentTimeMillis(),0,700,200,1,false));
+            case 4 -> {
+                if(page.getSelectedIndex()!=4 || image.getRGB(321,181)!=0xff000000)throw new IOException("Image button");
+                display.dispatchEvent(new MouseEvent(display,MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(),0,400,240,1,false));
+            }
+            case 5 -> {
+                if(image.getRGB(321,181)!=-1)throw new IOException("Button press");
+                page.setSelectedIndex(5);
+            }
+            case 6 -> page.setSelectedIndex(6);
+            case 7 -> {speed.setValue(51);page.setSelectedIndex(7);}
+            case 8 -> display.dispatchEvent(new MouseEvent(display,MouseEvent.MOUSE_PRESSED,
+                System.currentTimeMillis(),0,400,240,1,false));
+            case 9 -> reset.doClick();
+            case 10 -> System.exit(page.getSelectedIndex()==0 && rpm.getValue().equals(2700)?0:1);
         }
     }
 
