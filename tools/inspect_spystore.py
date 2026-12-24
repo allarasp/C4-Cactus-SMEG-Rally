@@ -13,7 +13,7 @@ KNOWN = {"abs_symbols.txt.gz", "abs_symbols_base.txt.gz",
 MAX_COMPRESSED = 16 * 1024 * 1024
 MAX_DECOMPRESSED = 64 * 1024 * 1024
 
-def inspect(path):
+def inspect(path, on_table=None):
     digest = hashlib.sha256()
     with Path(path).open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
@@ -39,6 +39,8 @@ def inspect(path):
                     data = gz.read(MAX_DECOMPRESSED + 1)
                 if len(data) > MAX_DECOMPRESSED:
                     raise ValueError(f"{base}: decompression limit exceeded")
+                if on_table is not None:
+                    on_table(info.filename, data)
                 result["symbol_files"].append({"name": base, "lines": len(data.splitlines()),
                                                 "uncompressed_bytes": len(data)})
             elif base.endswith(".tar.gz"):
