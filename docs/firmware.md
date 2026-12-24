@@ -16,3 +16,13 @@ Only then use a reviewed unpacking tool offline. Validate symbol addresses again
 
 ## Recovery gate (not yet satisfied)
 Obtain unit-specific configuration, stock firmware, flash/partition and bootloader recovery evidence. Keep independent backup copies; establish tested restoration on controlled bench hardware and power supply. Until this gate passes: no flash, no vehicle-side code, no bootloader changes.
+
+## December follow-up
+[Contemporary owner reports](https://www.forum-peugeot.com/Forum/threads/smeg-quelle-version-avez-vous.9206/page-2)
+corroborate the release ID. [Citroën's VIN portal](https://www.citroen.co.uk/buy/map-update.vin.html)
+covers map updates. Neither establishes access to an authenticated historical firmware
+package. No VIN submitted. Ask an authorized Citroën retailer for the original
+SMEG5.1.F.R4 CD 25583 package, matching hardware/branch applicability, release
+manifest and independent integrity evidence. Request media only, without installation.
+Provide the unchanged archive under private/ with a private source and date record.
+See [backup evidence and open questions](progress.md).
