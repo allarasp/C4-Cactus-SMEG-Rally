@@ -6,7 +6,7 @@ The owner-provided Desktop C4 export and read-only working copy have identical S
 (recorded in the private index). The owner's baseline associates it with SMEG5.1.F.R4,
 CD 25583. The archive alone cannot authenticate that association or resolve NAV vs AUDIO_BT.
 Ten SPY files include four maps, three diagnostic archives, two logs and one trace.
-Only the symbol tables were decompressed for analysis. No firmware image supplied.
+Only the symbol tables were decompressed for analysis. No installed-build image supplied. See [later reference pass](reference-54.md).
 
 All 98,524 rows parsed. GNU c++filt changed 71,932 spellings. Overlapping keyword matches
 among T/t/W/w rows were UI 1,562, CAN 881, D-Bus 1,426, diagnostics 1,752,
@@ -61,7 +61,7 @@ must preserve warnings and release the display immediately when preempted. No ov
 hooks, IPC, bus access or firmware changes in the prototype.
 
 Open prototype/index.html locally. Pause freezes simulated time. Simulate faults changes
-speed to stale and coolant to invalid. Oil remains unknown. Limits and the two-second
+speed to stale and Fluid A to invalid. Fluid B remains unknown. Limits and the two-second
 freshness threshold are illustrative. No physical dimensions or OEM compatibility implied.
 
 WSL Python 3.12.3 and binutils 2.42 passed three synthetic tests including duplicate

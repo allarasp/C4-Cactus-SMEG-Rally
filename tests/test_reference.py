@@ -22,10 +22,13 @@ class ReferenceTests(unittest.TestCase):
             path = Path(tmp) / "sample.zip"
             with zipfile.ZipFile(path, "w") as z:
                 z.writestr("SMEG_PLUS_UPG/upgrade.out", b"fixture")
+                z.writestr("SMEG_PLUS_UPG/upgrade.out.inf", b"HEADER_CRC32: 9\nCRC32: 1")
                 z.writestr("SMEG_PLUS_UPG/../unsafe", b"ignored")
             dest = path.parent / "result"
             inventory(path, dest)
             self.assertEqual((dest / "upgrade.out").read_bytes(), b"fixture")
+            checks = json.loads((dest / "report.json").read_text())["crc32_checks"]
+            self.assertEqual(checks, {"upgrade.out.inf": False})
             self.assertFalse((path.parent / "unsafe").exists())
 
     def test_relative_branch(self):

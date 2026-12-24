@@ -4,6 +4,7 @@ Offline-first research for integrating rally telemetry into the original 2014 C4
 **V0.1 research only — no flashable release.** Target SMEG5.1.F.R4, CD 25583, 2014-02-21. The exact stock archive is not yet available or authenticated.
 
 ## Documentation
+- [5.4.B.R8 reference analysis and backup findings](docs/reference-54.md)
 - [December results, backup evidence and open questions](docs/progress.md)
 - [Vehicle baseline and signals](docs/vehicle-baseline.md)
 - [Firmware provenance and acceptance](docs/firmware.md)

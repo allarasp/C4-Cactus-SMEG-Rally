@@ -12,8 +12,8 @@ function frame(seconds, faults) {
   return [
     ["Engine", "rpm", reading(2600 + 1300 * wave, 0, true, 6000)],
     ["Speed", "km/h", reading(72 + 28 * wave, faults ? 3000 : 0, true, 240)],
-    ["Coolant", "°C", reading(86 + 3 * wave, 0, !faults, 150)],
-    ["Oil", "°C", reading(null, null, false, 180)]
+    ["Fluid A", "°C", reading(86 + 3 * wave, 0, !faults, 150)],
+    ["Fluid B", "°C", reading(null, null, false, 180)]
   ];
 }
 

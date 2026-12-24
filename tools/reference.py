@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import re
 import sys
 import tarfile
 import zipfile
@@ -37,6 +38,7 @@ def inventory(path, dest):
             f.write(value)
         report["images"][name] = [len(value), hashlib.sha256(value).hexdigest()]
 
+    report["crc32_checks"] = {}
     with zipfile.ZipFile(path) as z:
         if len(set(z.namelist())) != len(z.filelist) or z.testzip():
             raise ValueError("duplicate or damaged ZIP member")
@@ -45,6 +47,11 @@ def inventory(path, dest):
             report["files"][a.filename] = [a.file_size, a.CRC]
             if a.file_size > LIMIT or not a.filename.startswith(ROOT):
                 continue
+            if n.endswith(".inf") and a.filename[:-4] in z.NameToInfo:
+                match = re.search(rb"(?m)^CRC32:[ \t]*(-?\d+)", z.read(a))
+                if match:
+                    expected = int(match[1]) & 0xffffffff
+                    report["crc32_checks"][n] = expected == z.getinfo(a.filename[:-4]).CRC
             if n.endswith(("smeg.inf", "media.inf", "upgrade.out.inf")):
                 report["metadata"][n] = z.read(a).decode("ascii")
             if n in ("upgrade.out", "upgrade_256.out", "upgrade_lib.out", "UpgPlugin.out",

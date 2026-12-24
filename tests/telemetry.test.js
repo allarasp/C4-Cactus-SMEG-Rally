@@ -19,3 +19,9 @@ test("simulation and fault mode", () => {
   assert.deepEqual(frame(0, true).map(row => row[2]),
     ["2600", "Stale", "Invalid", "Unknown"]);
 });
+
+test("fluid channels retain separate validity without assigning identities", () => {
+  const pair = frame(0, false).slice(2);
+  assert.deepEqual(pair.map(([label, , value]) => [label, value]),
+    [["Fluid A", "86"], ["Fluid B", "Unknown"]]);
+});

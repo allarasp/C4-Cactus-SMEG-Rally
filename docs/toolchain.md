@@ -48,7 +48,7 @@ member, kind, display and tags locally. Preserve raw names and member boundaries
 The source table stores the archive digest. Never paste results into public issues.
 Only use trusted owner exports. The checker uses LLVM on PATH or the WSL Rust
 nightly llvm-tools directory. Ghidra 11.4.2 staged and PowerPC:BE:32:default
-definition checked statically. No launch or import tested. Keep projects under
+definition checked statically. See [reference imports](reference-54.md) for subsequent headless testing. Keep projects under
 private/ and choose the language and base only after image verification.
 
 | Checkout reviewed | Revision | Scope and root license |
