@@ -102,7 +102,7 @@ python3 -m unittest discover -s tests
 node --test tests/telemetry.test.js
 ```
 
-Check both PASS lines and the log for script errors. The test pins the program
+Check all three PASS lines and the log for script errors. The test pins the program
 and map hashes and assumes the original import base. Results were 512 conversions,
 256 paired server/setter/getter checks and 16 speed checks. Seven Python and
 five Node tests passed. Chromium rendered oil and coolant in simulation.

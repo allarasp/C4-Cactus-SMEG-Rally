@@ -7,6 +7,7 @@ out="$PWD/work/native"
 mkdir -p "$out"
 export CARGO_TARGET_DIR="$out/host"
 cargo test --locked --offline --manifest-path native/Cargo.toml
+cargo run --quiet --locked --offline --manifest-path native/Cargo.toml --bin fixture_pixels > "$out/host.bin"
 sysroot=$(rustc --print sysroot)
 src="$sysroot/lib/rustlib/src/rust/library"
 host=$(rustc -vV | sed -n 's/^host: //p')
@@ -33,6 +34,6 @@ readelf -hWr "$out/panel.o" > "$out/object.txt"
 "$GHIDRA_HOME/support/analyzeHeadless" "$out" Native -readOnly \
     -import "$out/panel.elf" -processor PowerPC:BE:32:default -noanalysis \
     -scriptPath "$PWD/tools/ghidra" -postScript RallyTest.java \
-    "$PWD/native/frames.txt" "$out/frames.txt" > "$out/emulation.log" 2>&1
+    "$PWD/native/frames.txt" "$out/frames.txt" "$out/host.bin" > "$out/emulation.log" 2>&1
 grep 'PASS native probe' "$out/emulation.log"
 cat "$out/frames.txt"

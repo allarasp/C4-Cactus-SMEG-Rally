@@ -1,4 +1,5 @@
 #![no_std]
+pub mod raster;
 
 // Synthetic snapshot only. No OEM layout or OS interfaces.
 #[no_mangle]

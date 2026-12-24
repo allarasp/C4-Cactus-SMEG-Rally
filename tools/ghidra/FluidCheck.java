@@ -23,12 +23,15 @@ public class FluidCheck extends GhidraScript {
         if (!HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(map))
                 .equals("4f35f671d5bef9afed618446fa29412b02bbfd77cb51299af85e75439dfadb7c"))
             throw new IllegalArgumentException("Unreviewed map");
+        long reverse = 0, availability = 0;
         long oil = 0, water = 0, getter = 0, server = 0, setter = 0, speed = 0;
         for (String line : Files.readAllLines(Paths.get(getScriptArgs()[0]))) {
             String[] fields = line.split("\\s+");
             if (!fields[1].equals("T")) continue;
             long addr = Long.parseLong(fields[0], 16);
             String name = fields[2];
+            if (name.endsWith("LENTES10GetRevGearEPi")) reverse = addr;
+            if (name.contains("STT_ET_HY19GetStopAndStartData")) availability = addr;
             if (name.contains("TEMP_NIVEAU20GetFluidsTemperature")) oil = addr;
             if (name.contains("LENTES20GetFluidsTemperature")) water = addr;
             if (name.contains("VhlInfo_SERVER20GetFluidsTemperature")) server = addr;
@@ -36,6 +39,7 @@ public class FluidCheck extends GhidraScript {
             if (name.endsWith("RAPIDES12GetInstSpeedERtRb")) speed = addr;
             if (name.contains("28GetReceivedFluidsTemperature")) getter = addr;
         }
+        if (reverse == 0 || availability == 0) throw new IllegalArgumentException("Missing status labels");
         if (server == 0 || setter == 0 || speed == 0 || oil == 0 || water == 0 || getter == 0) throw new IllegalArgumentException("Missing labels");
         EmulatorHelper cpu = new EmulatorHelper(currentProgram);
         try {
@@ -99,6 +103,21 @@ public class FluidCheck extends GhidraScript {
                 }
             }
             println("PASS 16 speed checks");
+            // Test only extraction from synthetic in-memory objects. No traffic or control.
+            for (int i = 0; i < 256; i++) {
+                cpu.writeMemory(toAddr(INPUT), new byte[]{(byte)i});
+                cpu.writeRegister("r31", INPUT-31);
+                cpu.writeRegister("r29", OUTPUT);
+                steps(cpu, reverse + 13*4, 4);
+                if (java.nio.ByteBuffer.wrap(cpu.readMemory(toAddr(OUTPUT),4)).getInt() != (i >> 7))
+                    throw new AssertionError("Reverse flag mismatch");
+                cpu.writeRegister("r11", INPUT-3);
+                cpu.writeRegister("r31", OUTPUT);
+                steps(cpu, availability + 37*4, 5);
+                if (java.nio.ByteBuffer.wrap(cpu.readMemory(toAddr(OUTPUT+4),4)).getInt() != (i >> 6))
+                    throw new AssertionError("Availability field mismatch");
+            }
+            println("PASS 256 reverse and 256 availability extractions");
         } finally {
             cpu.dispose();
         }

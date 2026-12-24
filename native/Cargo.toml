@@ -11,3 +11,7 @@ path = "panel.rs"
 panic = "abort"
 codegen-units = 1
 opt-level = "s"
+
+[[bin]]
+name = "fixture_pixels"
+path = "fixture_pixels.rs"
